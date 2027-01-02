@@ -15,18 +15,37 @@ nav{display:flex}nav button{flex:1}
 .bar{display:flex;gap:3px;margin:8px 0}.bar i{flex:1;height:20px;border-radius:3px;background:#8884}.bar i.on{background:var(--a)}
 .chips{display:flex;overflow-x:auto}.chips button{flex:none}.sel{border:2px solid var(--a)}.done{opacity:.45}
 pre{white-space:pre-wrap;background:var(--card);padding:12px;border-radius:8px}summary{padding:12px 0}
+nav button{padding:11px 4px}#rest{position:sticky;top:env(safe-area-inset-top);z-index:1;display:flex;align-items:center;gap:8px;background:var(--bg)}#rest[hidden]{display:none}#clk{flex:1;font:700 34px "Avenir Next Condensed",-apple-system,sans-serif;font-variant-numeric:tabular-nums}
 </style>
-<nav><button data-tab="train">Train</button><button data-tab="hist">History</button><button data-tab="plan">Plan</button></nav><main id="v"></main>
+<nav><button data-tab="train">Train</button><button data-tab="hist">History</button><button data-tab="plan">Plan</button><button data-tab="week">This Week</button></nav><div id="rest" hidden><span id="clk">00:00</span><button id="rgo" data-a="rgo">Start</button><button data-a="rreset">Reset</button></div><main id="v"></main>
 <script>
 const $=s=>document.querySelector(s),v=$('#v'),K='gym1',M='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 let tab='train',S={plan:{Upper:'Pec deck, 2, lbs\nKelso shrugs, 2, kg\nIncline smith, 2, kg\nJM press, 1, kg\nLat pulldown, 2, kg\nTricep pushdown, 2, kg\nBicep curl, 2, kg, each arm',Lower:'Squat, 2, kg\nRDL, 2, kg\nOHP, 1, lbs\nLat raise, 2, lbs\nRear delt, 2, kg\nLeg extension, 2, lbs\nHamstring curl, 2, lbs'},log:{},cur:null};
 try{Object.assign(S,JSON.parse(localStorage.getItem(K)))}catch(e){}
 const save=()=>localStorage.setItem(K,JSON.stringify(S));
+const clock=ms=>{const s=Math.floor(ms/1000),p=n=>String(n).padStart(2,'0');return p(Math.floor(s/60))+':'+p(s%60)};
+const unit=e=>/^leg extensions?$/i.test(e.n)?'kg':e.u;
+for(const k in S.plan)S.plan[k]=S.plan[k].replace(/^([ \t]*leg extensions?[ \t]*,[^,\n]*,[ \t]*)lbs/im,'$1kg');
+S.rest=S.rest||{at:0,ms:0};
+const restMs=()=>S.rest.ms+(S.rest.at?Date.now()-S.rest.at:0);
+const tick=()=>{$('#clk').textContent=clock(restMs())};
+const restBar=()=>{const r=S.rest;$('#rest').hidden=!S.cur&&!r.at&&!r.ms;$('#rgo').textContent=r.at?'Pause':r.ms?'Resume':'Start';tick()};
+setInterval(tick,500);
+function week(){
+ const now=today(),mon=new Date(now+'T12:00');mon.setDate(mon.getDate()-(mon.getDay()+6)%7);
+ let total=0;
+ const rows='Monday Tuesday Wednesday Thursday Friday Saturday Sunday'.split(' ').map((name,i)=>{
+  const d=new Date(mon);d.setDate(mon.getDate()+i);
+  const k=new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10),done=all().filter(s=>s.d===k);total+=done.length;
+  return '<p>'+name+' '+nice(k).slice(0,-5)+' – <b>'+(done.length?done.map(s=>s.day).join(' + '):k<now?'Rest':'not yet')+'</b></p>';
+ }).join('');
+ return '<h1>This Week: '+total+' Workout'+(total===1?'':'s')+'</h1>'+rows;
+}
 const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 const nice=d=>{const[y,m,a]=d.split('-');return +a+' '+M[m-1]+' '+y};
 const today=()=>{const t=new Date();return new Date(t-t.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 const all=()=>Object.values(S.log).sort((a,b)=>b.d.localeCompare(a.d));
-const card=s=>[nice(s.d)+' — '+s.day,...s.note.map(n=>'Note: '+n),...s.ex.map(e=>['',e.n+' · '+e.u+(e.a?' · each arm':''),...e.sets,...e.notes.map(n=>'Note: '+n)].join('\n'))].join('\n');
+const card=s=>[nice(s.d)+' — '+s.day,...s.note.map(n=>'Note: '+n),...s.ex.map(e=>['',e.n+' · '+unit(e)+(e.a?' · each arm':''),...e.sets,...e.notes.map(n=>'Note: '+n)].join('\n'))].join('\n');
 function imp(text){
  let s=null,e=null,n=0,m;
  for(let l of text.split(/\r?\n/)){
@@ -38,7 +57,7 @@ function imp(text){
   else if(!s||!l)continue;
   else if(m=l.match(/^(.+?) · (kg|lbs)( · each arm)?$/))s.ex.push(e={n:m[1],u:m[2],a:!!m[3],sets:[],notes:[]});
   else if(/^(note:|\*)/i.test(l))(e?e.notes:s.note).push(l.replace(/^note:\s*/i,''));
-  else if(e&&/^(\d|skip)/i.test(l))e.sets.push(l);
+  else if(e&&/^(\d|skip)|×/i.test(l))e.sets.push(l);
  }
  save();return n;
 }
@@ -54,6 +73,7 @@ function render(){
  document.body.style.setProperty('--a',S.cur&&S.cur.day==='Lower'?'var(--low)':'var(--up)');
  document.querySelectorAll('[data-tab]').forEach(b=>b.className=b.dataset.tab===tab?'sel':'');
  if(tab==='plan')v.innerHTML='<h1>Your plan</h1><p>One exercise per line: name, sets, unit, each arm</p><h2>Upper</h2><textarea id="pu" rows="8">'+esc(S.plan.Upper)+'</textarea><h2>Lower</h2><textarea id="pl" rows="8">'+esc(S.plan.Lower)+'</textarea><button class="go" data-a="plan">Save plan</button>';
+ else if(tab==='week')v.innerHTML=week();
  else if(tab==='hist'){
   const names=[...new Set(all().flatMap(s=>s.ex.map(e=>e.n)))];
   v.innerHTML=`<h1>${all().length} sessions</h1><select id="ex"><option value="">All sessions</option>${names.map(n=>'<option>'+esc(n)+'</option>').join('')}</select><div id="list"></div><button data-a="all">Copy everything (backup)</button><h2>Import</h2><textarea id="t" rows="4" placeholder="Paste session cards"></textarea><button data-a="imp">Import pasted cards</button><p>Or choose a log file</p><input type="file" id="f">`;
@@ -64,23 +84,24 @@ function render(){
   const c=S.cur,e=c.ex[c.i],j=e.sets.indexOf(null);
   v.innerHTML=`<div class="bar">${c.ex.flatMap(x=>x.sets).map(x=>`<i class="${x?'on':''}"></i>`).join('')}</div>
   <div class="chips">${c.ex.map((x,k)=>`<button data-go="${k}" class="${k===c.i?'sel':''} ${x.sets.includes(null)?'':'done'}">${esc(x.n)}</button>`).join('')}</div>
-  <h1>${esc(e.n)}</h1><p>${j<0?'All sets done':'Set '+(j+1)+' of '+e.sets.length}, ${e.u}</p>
+  <h1>${esc(e.n)}</h1><p>${j<0?'All sets done':'Set '+(j+1)+' of '+e.sets.length}, ${unit(e)}</p>
   ${e.sets.map((x,k)=>x?'<p>'+(k+1)+'. '+esc(x)+'</p>':'').join('')}${e.notes.map(n=>'<p>Note: '+esc(n)+'</p>').join('')}
-  ${j<0?'':`<p>Last time: <b>${esc(last(e.n,j))}</b></p><div class="row"><label>${e.u}<input id="w" inputmode="decimal"></label><label>${e.a?'Left':'Reps'}<input id="r" inputmode="numeric"></label>${e.a?'<label>Right<input id="r2" inputmode="numeric" placeholder="same"></label>':''}</div><button data-a="add">+2.3</button><button data-a="same" ${j?'':'disabled'}>Same</button><button data-a="skip">Skip</button><button class="go" data-a="next">Continue</button>`}
+  ${j<0?'':`<p>Last time: <b>${esc(last(e.n,j))}</b></p><div class="row"><label>${unit(e)}<input id="w" inputmode="decimal"></label><label>${e.a?'Left':'Reps'}<input id="r" inputmode="numeric"></label>${e.a?'<label>Right<input id="r2" inputmode="numeric" placeholder="same"></label>':''}</div><button data-a="add" data-s="${unit(e)==='lbs'?'+5 lbs':'+2.3 kg'}">${unit(e)==='lbs'?'+5 lbs':'+2.3 kg'} pin</button><button data-a="add" data-s="+2.5">+2.5 plate</button><button data-a="add" data-s="+1.25">+1.25 plate</button><button data-a="abc">ABC</button><br><button data-a="same" ${j?'':'disabled'}>Same</button><button data-a="skip">Skip</button><button class="go" data-a="next">Continue</button>`}
   <input id="n" placeholder="Note (saved when you tap a button)"><button data-a="note">Add note</button><button data-a="undo">Undo set</button><button data-a="quit">Discard</button><button class="go" data-a="finish">Finish session</button>`;
  }
+ restBar();
 }
 function list(name){
  $('#list').innerHTML=all().map(s=>{
   const k=s.d+s.day;
   if(!name)return `<details><summary>${nice(s.d)}, ${s.day}</summary><pre>${esc(card(s))}</pre><button data-a="copy" data-k="${k}">Copy</button><button data-a="del" data-k="${k}">Delete</button></details>`;
   const e=s.ex.find(e=>e.n===name);
-  return e?`<p><b>${nice(s.d)}</b><br>${esc(e.sets.join(', '))} ${e.u}</p>`:'';
+  return e?`<p><b>${nice(s.d)}</b><br>${esc(e.sets.join(', '))} ${unit(e)}</p>`:'';
  }).join('');
 }
 function put(x){
  const c=S.cur,e=c.ex[c.i],j=e.sets.indexOf(null);
- e.sets[j]=x;c.hist.push([c.i,j]);
+ e.sets[j]=x;c.hist.push([c.i,j]);if(x!=='skip'&&!c.t0)c.t0=Date.now();
  if(!e.sets.includes(null)){
   let k=c.ex.findIndex((x,k)=>k>c.i&&x.sets.includes(null));
   if(k<0)k=c.ex.findIndex(x=>x.sets.includes(null));
@@ -91,7 +112,8 @@ function put(x){
 document.onclick=ev=>{
  const b=ev.target.closest('button');if(!b)return;
  const d=b.dataset,a=d.a,c=S.cur,note=$('#n');
- if(c&&note&&a!=='add'&&note.value.trim()){c.ex[c.i].notes.push(note.value.trim());note.value='';save()}
+ if(a==='rgo'||a==='rreset'){const r=S.rest;if(a==='rreset')S.rest={at:0,ms:0};else if(r.at){r.ms=restMs();r.at=0}else r.at=Date.now();save();return restBar()}
+ if(c&&note&&a!=='add'&&a!=='abc'&&note.value.trim()){c.ex[c.i].notes.push(note.value.trim());note.value='';save()}
  if(d.tab){tab=d.tab;return render()}
  if(d.day){
   const day=d.day,date=$('#dt').value||today();
@@ -101,7 +123,8 @@ document.onclick=ev=>{
   S.cur={d:date,day,note:[],ex,i:0,hist:[]};save();return render();
  }
  if(d.go){c.i=+d.go;save();return render()}
- if(a==='add'){const w=$('#w');w.value=w.value.endsWith('+2.3')?w.value.slice(0,-4):w.value+'+2.3';return}
+ if(a==='add'){const w=$('#w'),x=d.s;w.value=w.value.endsWith(x)?w.value.slice(0,-x.length):w.value+x;return}
+ if(a==='abc'){const w=$('#w');w.inputMode=w.inputMode==='decimal'?'text':'decimal';b.textContent=w.inputMode==='text'?'123':'ABC';w.blur();w.focus();return}
  if(a==='next'){
   const w=$('#w').value.trim(),r=$('#r').value.trim();
   if(!w||!r)return alert('Enter weight and reps');
@@ -110,14 +133,14 @@ document.onclick=ev=>{
  if(a==='same'){const e=c.ex[c.i];return put(e.sets[e.sets.indexOf(null)-1]||'skip')}
  if(a==='skip')return put('skip');
  if(a==='note')return render();
- if(a==='undo'){const h=c.hist.pop();if(h){c.i=h[0];c.ex[h[0]].sets[h[1]]=null;save()}return render()}
- if(a==='quit'){if(confirm('Discard this session?')){S.cur=null;save();render()}return}
+ if(a==='undo'){const h=c.hist.pop();if(h){c.i=h[0];c.ex[h[0]].sets[h[1]]=null;if(!c.hist.length)c.t0=0;save()}return render()}
+ if(a==='quit'){if(confirm('Discard this session?')){S.cur=null;S.rest={at:0,ms:0};save();render()}return}
  if(a==='finish'){
   const left=c.ex.flatMap(e=>e.sets).filter(x=>!x).length;
   if(left&&!confirm(left+' sets not logged. Save them as skip?'))return;
   c.ex.forEach(e=>e.sets=e.sets.map(x=>x||'skip'));
-  const{i,hist,...s}=c,k=s.d+s.day;S.log[k]=s;S.cur=null;save();
-  v.innerHTML=`<h1>Saved</h1><pre>${esc(card(s))}</pre><button class="go" data-a="copy" data-k="${k}">Copy card</button>`;return;
+  const took=c.t0?clock(Date.now()-c.t0):'';const{i,hist,t0,...s}=c,k=s.d+s.day;S.log[k]=s;S.cur=null;S.rest={at:0,ms:0};save();restBar();
+  v.innerHTML=`<h1>Saved</h1>${took?'<p>Time: '+took+'</p>':''}<pre>${esc(card(s))}</pre><button class="go" data-a="copy" data-k="${k}">Copy card</button>`;return;
  }
  if(a==='copy'||a==='all'){navigator.clipboard.writeText(a==='all'?all().map(card).join('\n\n'):card(S.log[d.k]));b.textContent='Copied';return}
  if(a==='del'&&confirm('Delete this session?')){delete S.log[d.k];save();return render()}
